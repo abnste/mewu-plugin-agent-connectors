@@ -10,7 +10,35 @@ import net from 'node:net';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
-import {workbuddyProcess} from '../workbuddy.mjs';
+import {workbuddyProcess,desktopProductEnvironment} from '../workbuddy.mjs';
+import path from 'node:path';
+
+test('desktop product discovery follows the newest live catalog without copying its contents',()=>{
+ const root=path.resolve('desktop-test'),cli=path.resolve('installed/bin/codebuddy');
+ const bundled=path.resolve('installed/product.json');
+ const files=new Map();
+ const add=(name,pid,time,value={productName:'WorkBuddy',models:[],authentication:{secret:'must-not-return'}})=>{
+  const file=path.join(root,'cache',`acc-product-config-v3-${pid}-${name}.json`);
+  files.set(file,{time,value});return file;
+ };
+ files.set(bundled,{time:1,value:{productName:'WorkBuddy',models:[]}});
+ const old=add('aaaa',11,10),current=add('bbbb',12,20);
+ add('cccc',99,100);add('dddd',13,90,{productName:'Other',models:[]});
+ const fs={readdirSync:()=>[...files.keys()].filter(f=>f!==bundled).map(f=>path.basename(f)),
+  lstatSync:file=>{const e=files.get(file);if(file===path.join(root,'cache'))return {isSymbolicLink:()=>false};if(!e)throw Error('missing');return {isFile:()=>true,isSymbolicLink:()=>Boolean(e.link),size:e.size??100,mtimeMs:e.time};},
+  readFileSync:file=>JSON.stringify(files.get(file).value)};
+ const options={fs,path,root,cli,env:{},isAlive:pid=>[11,12,13].includes(pid)};
+ assert.deepEqual(desktopProductEnvironment(options),{ACC_PRODUCT_CONFIG_PATH:current});
+ files.get(current).link=true;
+ assert.deepEqual(desktopProductEnvironment(options),{ACC_PRODUCT_CONFIG_PATH:old});
+ files.get(old).size=5*1024*1024;
+ assert.deepEqual(desktopProductEnvironment(options),{ACC_PRODUCT_CONFIG_PATH:bundled});
+ for(const key of ['ACC_PRODUCT_CONFIG_PATH','ACC_PRODUCT_CONFIG_V3','ACC_PRODUCT_CONFIG_V2','ACC_PRODUCT_CONFIG']){
+  assert.deepEqual(desktopProductEnvironment({...options,env:{[key]:'user-selected'}}),{});
+ }
+ files.delete(bundled);
+ assert.deepEqual(desktopProductEnvironment(options),{});
+});
 
 test('desktop bridge forwards unary JSON results/errors and streaming SSE', {timeout:15000}, async t=>{
   const dir=await mkdtemp(join(tmpdir(),'workbuddy-bridge-'));

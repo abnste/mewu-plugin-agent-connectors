@@ -29,6 +29,7 @@ Linux AppImage 用户请更新至 Mewu 1.0.11 或更高版本，避免宿主的�
 WorkBuddy 桌面桥接同时接受 ACP 的 `application/json` 单次响应和 `text/event-stream` 流式响应，避免单次响应被当成空 SSE 丢弃而导致连接失败。
 
 新版 WorkBuddy 会加密桌面登录凭据。请保持已登录的 WorkBuddy 桌面客户端运行：插件会校验其 sidecar 身份，再通过原生 `session.create` 握手启动受管连接，由桌面端传递凭据初始化。插件不读取或复制登录密钥；结束时只关闭自己创建的受管进程，不影响桌面已有任务。没有桌面运行记录的旧版客户端仍使用直接启动方式；存在运行记录但身份校验或连接失败时，不降级到无法复用加密登录的独立进程。
+桌面连接自动采用当前仍运行客户端的最新产品配置，模型列表随官方客户端刷新；过期进程的配置不会使用，手动配置的产品环境保持不变。文件只交由原客户端读取，不复制登录密钥。
 自动检测优先选择 WorkBuddy 桌面客户端；仅未发现桌面安装时尝试 CodeBuddy CLI。首次安装或重启后，若客户端尚未启动自己的任务后端，请先在 WorkBuddy 中完成一次对话再连接。Windows、macOS 的 WorkBuddy 5.9.3 已实测复用桌面登录并获得模型实际回复；Ubuntu WSL 使用官方 CodeBuddy CLI 2.179.3 完成模型选择、两轮对话与宿主重启后的会话恢复。这不是所有版本、模型或系统的兼容性保证。登录、切换账号或客户端升级后，请重新测试连接并选择当前模型目录中的项目；旧的自定义模型标识可能已不可用，插件不会静默改用其他模型。
 
 配置全插件共享；会话按角色、Mewu 会话及连接配置隔离。支持恢复时复用远端会话；不支持时发送 Mewu 已投影的对话历史。每轮进程归该调用所有，结束、取消或插件撤权会关闭。图片通过本轮原生素材句柄注入协议消息，不允许插件传入任意本机图片路径。
@@ -48,10 +49,10 @@ WorkBuddy 桌面桥接同时接受 ACP 的 `application/json` 单次响应和 `t
 入口为 `index.mjs`，无需 Node 依赖随插件安装。使用项目 SDK 打包器生成安装 ZIP，README 和测试文件不放入运行包。
 
 ```sh
-node tools/extension-market/cli.mjs pack extensions/official/agent-connectors --out out/agent-connectors-0.1.8.zip --file profiles.mjs --file rpc.mjs --file adapters.mjs --file view.mjs --file workbuddy.mjs --file catalog.mjs --validator /path/to/mewu-plugin-validator
+node tools/extension-market/cli.mjs pack extensions/official/agent-connectors --out out/agent-connectors-0.1.9.zip --file profiles.mjs --file rpc.mjs --file adapters.mjs --file view.mjs --file workbuddy.mjs --file catalog.mjs --validator /path/to/mewu-plugin-validator
 ```
 
-一手参考：[ACP v1](https://agentclientprotocol.com/protocol/v1/overview)、[Codex App Server](https://developers.openai.com/codex/app-server)、[MiniMax Code](https://github.com/MiniMax-AI/minimax-code)、[CodeBuddy ACP](https://www.codebuddy.ai/docs/cli/acp)、[Hermes ACP](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/)。
+协议文档：[ACP v1](https://agentclientprotocol.com/protocol/v1/overview)、[Codex App Server](https://developers.openai.com/codex/app-server)、[MiniMax Code](https://github.com/MiniMax-AI/minimax-code)、[CodeBuddy ACP](https://www.codebuddy.ai/docs/cli/acp)、[Hermes ACP](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/)。
 
 ## 实际界面
 
