@@ -79,7 +79,10 @@ test('desktop bridge forwards unary JSON results/errors and streaming SSE', {tim
 });
 
 test('desktop sidecar owns credential bootstrap and only the bridge session is closed', {timeout:15000},async t=>{
- const dir=await mkdtemp(join(tmpdir(),'workbuddy-managed-'));
+ // Darwin's per-user TMPDIR can exceed sockaddr_un.sun_path once the
+ // desktop instance and control socket suffixes are appended.
+ const dir=await mkdtemp(join(process.platform==='darwin'?'/private/tmp':tmpdir(),'workbuddy-managed-'));
+ t.after(()=>rm(dir,{recursive:true}));
  const root=join(dir,'config'),hash=(s,n)=>createHash('sha1').update(s).digest('hex').slice(0,n);
  await writeFile(join(dir,'bundled-cli'),"console.log('runtime-ready');setInterval(()=>{},1000);");
  const instance=hash(root,12),uid=process.getuid?.(),base=join(dir,uid===undefined?'wb':'wb-'+hash(String(uid),6),instance);
@@ -88,6 +91,7 @@ test('desktop sidecar owns credential bootstrap and only the bridge session is c
  await writeFile(join(base,'sidecar.pid'),JSON.stringify({pid:42,token:'desktop-identity',version:6,controlPipeUuid:uuid}));
  const backend=http.createServer((req,res)=>{res.setHeader('content-type','application/json');if(req.url.endsWith('/connect'))return res.end(JSON.stringify({connectionId:'managed'}));let body='';req.on('data',c=>body+=c);req.on('end',()=>{const m=JSON.parse(body);res.end(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1}}));});});
  await new Promise(resolve=>backend.listen(0,'127.0.0.1',resolve));
+ t.after(()=>backend.close());
  let created,killed,wrongIdentity=false,delayPing=false;
  const server=net.createServer(socket=>{socket.on('error',()=>{});createInterface({input:socket}).on('line',line=>{const m=JSON.parse(line);let result;
   if(m.method==='sidecar.ping')result={pid:42,token:wrongIdentity?'wrong-identity':'desktop-identity',version:6};
@@ -97,7 +101,7 @@ test('desktop sidecar owns credential bootstrap and only the bridge session is c
   if(m.method==='sidecar.ping'&&delayPing)setTimeout(reply,350);else reply();
  });});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(socketPath,resolve);});
- t.after(async()=>{server.close();backend.close();await rm(dir,{recursive:true,force:true});});
+ t.after(()=>server.close());
  const config=workbuddyProcess({transport:'workbuddy-http',args:[join(dir,'bundled-cli')]});
  const child=spawn(process.execPath,config.args,{env:{...process.env,TEMP:dir,TMP:dir,TMPDIR:dir,XDG_RUNTIME_DIR:'',CODEBUDDY_CONFIG_DIR:root,WORKBUDDY_CONFIG_DIR:root},stdio:['pipe','pipe','pipe'],windowsHide:true});
  const exit=new Promise(resolve=>child.once('exit',resolve));
