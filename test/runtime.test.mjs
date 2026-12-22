@@ -13,7 +13,7 @@ test('reasoning choices come from the actual selected model, including case matc
   assert.throws(()=>codexEffort([{id:'selected',efforts:[]}],{model:'selected',effort:'low'}),/思考程度/);
 });
 
-function fixture(){
+function fixture(resumeError){
   const messages=[],queue=[];let closed=0;
   return {messages,closed:()=>closed,ctx:{events:{emit:async()=>{}},processes:{
     open:async()=>({id:'process',cwd:'/workspace'}),close:async()=>{closed++;},read:async()=>queue.shift(),
@@ -22,6 +22,7 @@ function fixture(){
       if(m.method==='account/read')result={requiresOpenaiAuth:false};
       if(m.method==='model/list')result={data:[{model:'selected',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'low'}]}]};
       if(m.method==='config/read')result={config:{}};
+      if(m.method==='thread/resume'&&resumeError)queue.push({id:m.id,error:{code:-32602,message:resumeError}});
       if(m.method==='thread/start')result={thread:{id:'thread'}};
       if(m.method==='turn/start'){
         assert.equal(m.params.effort,'low');result={turn:{id:'turn'}};
@@ -60,4 +61,22 @@ test('ACP refusal distinguishes quota and authentication without leaking upstrea
   });
   assert.equal(sent.filter(v=>v==='session/prompt').length,1);assert.equal(closed,1);
  }
+});
+
+test('expired thread creates one new thread with history before sending once',async()=>{
+  const f=fixture('no rollout found for thread 101');
+  await runCodex(f.ctx,{executable:'/agent',args:[],model:'selected',effort:'Low'},
+    {task:'now',messages:[{role:'assistant',content:'history'},{role:'user',content:'now'}]},{id:'101'});
+  assert.deepEqual(f.messages.filter(m=>['thread/start','thread/resume','turn/start'].includes(m.method)).map(m=>m.method),
+    ['thread/resume','thread/start','turn/start']);
+  assert.match(JSON.stringify(f.messages.find(m=>m.method==='turn/start').params.input),/history/);
+  assert.equal(f.closed(),1);
+});
+test('permission and quota failures never start another thread',async()=>{
+  for(const detail of ['thread not found: permission denied','quota 429','login required','internal error']){
+    const f=fixture(detail);
+    await assert.rejects(runCodex(f.ctx,{executable:'/agent',args:[],model:'selected',effort:'Low'},{task:'test'},{id:'old'}));
+    assert.equal(f.messages.some(m=>['turn/start','thread/start'].includes(m.method)),false);
+    assert.equal(f.closed(),1);
+  }
 });
